@@ -1,0 +1,6 @@
+../Core/Src/flash_driver.c:73:21:flash_wait	7
+../Core/Src/flash_driver.c:118:21:flash_unlock	4
+../Core/Src/flash_driver.c:151:21:flash_lock	1
+../Core/Src/flash_driver.c:185:21:flash_erase_sector	5
+../Core/Src/flash_driver.c:273:21:flash_program_word	8
+../Core/Src/flash_driver.c:357:21:flash_get_sector	5
