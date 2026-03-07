@@ -39,7 +39,7 @@ typedef enum {
 #define flash_vrange1   0U   /* 1.8V – 2.1V  → byte  (8-bit)  */
 #define flash_vrange2   1U   /* 2.1V – 2.7V  → half (16-bit)  */
 #define flash_vrange3   2U   /* 2.7V – 3.6V  → word (32-bit)   */
-#define flash_vrange4   3U   /* 2.7V – 3.6V + ext Vpp → x64  */ // wont need this for now.
+#define flash_vrange4   3U   // wont need this for now.
 
 // PUBLIC APIs
 Flash_StatusTypeDef flash_unlock(void);

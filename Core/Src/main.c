@@ -4,90 +4,42 @@
   * @file           : main.c (BOOTLOADER)
   * @brief          : Bootloader for STM32F411RE
   *                   Boots at 0x08000000, jumps to app at 0x08008000
+  *
+  *  UART roles:
+  *    USART1  PA9(TX)  PA10(RX)  AF7  →  firmware update (USB-to-TTL adapter)
+  *    USART2  PA2(TX)  PA3(RX)   AF7  →  debug logs      (ST-LINK virtual COM)
   ******************************************************************************
   */
 /* USER CODE END Header */
 
 #include "main.h"
-
-/* ------------------------------------------------------------------ */
-/*  Defines                                                             */
-/* ------------------------------------------------------------------ */
-#define APP_ADDRESS     0x08008000UL   /* Application start address    */
-#define RAM_START       0x20000000UL   /* Start of SRAM                */
-#define RAM_END         0x20020000UL   /* End of SRAM (128 KB)         */
-
-/* ------------------------------------------------------------------ */
-/*  Types                                                               */
-/* ------------------------------------------------------------------ */
-typedef void (*app_entry_t)(void);
+#include "bootloader.h"
 
 /* ------------------------------------------------------------------ */
 /*  Private variables                                                   */
 /* ------------------------------------------------------------------ */
-UART_HandleTypeDef huart2;
+UART_HandleTypeDef huart1;   /* firmware update — USB-to-TTL PA9/PA10 */
+UART_HandleTypeDef huart2;   /* debug logs      — ST-LINK    PA2/PA3  */
 
 /* ------------------------------------------------------------------ */
 /*  Private function prototypes                                         */
 /* ------------------------------------------------------------------ */
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
+static void MX_USART1_UART_Init(void);
 static void MX_USART2_UART_Init(void);
-static void system_out(const char *msg, uint16_t len);
-static uint8_t IsValidApp(void);
-static void JumpToApplication(void);
 
 /* ------------------------------------------------------------------ */
-/*  system_out – blocking UART print                                    */
+/*  system_out – blocking UART print over USART2 (logs)                */
 /* ------------------------------------------------------------------ */
-static void system_out(const char *msg, uint16_t len)
+void system_out(const char *msg, uint16_t len)
 {
     HAL_UART_Transmit(&huart2, (const uint8_t *)msg, len, HAL_MAX_DELAY);
 }
 
-
-static uint8_t IsValidApp(void)
-{
-    uint32_t sp = *(volatile uint32_t *)APP_ADDRESS;
-
-    if (sp >= RAM_START && sp <= RAM_END)
-    {
-        return 1;
-    }
-    return 0;
-}
-
-/* ------------------------------------------------------------------ */
-/*  JumpToApplication                                                   */
-/* ------------------------------------------------------------------ */
-static void JumpToApplication(void)
-{
-    uint32_t    appStack = *(volatile uint32_t *)APP_ADDRESS;
-    uint32_t    appReset = *(volatile uint32_t *)(APP_ADDRESS + 4UL);
-    app_entry_t appEntry = (app_entry_t)appReset;
-
-    __disable_irq();
-
-    SysTick->CTRL = 0UL;
-    SysTick->LOAD = 0UL;
-    SysTick->VAL  = 0UL;
-
-    for (uint8_t i = 0; i < 8; i++)
-    {
-        NVIC->ICER[i] = 0xFFFFFFFFUL;   /* disable  */
-        NVIC->ICPR[i] = 0xFFFFFFFFUL;   /* clear pending */
-    }
-
-    __enable_irq();
-
-    SCB->VTOR = APP_ADDRESS;
-
-    /* 6. Set the main stack pointer */
-    __set_MSP(appStack);
-
-    /* 7. Jump – never returns */
-    appEntry();
-}
+char msg1[] = "initializing bootloader....\r\n";
+char msg2[] = "bootloader initialized!\r\n";
+char msg3[] = "bootloader starting.....\r\n";
 
 /* ------------------------------------------------------------------ */
 /*  main                                                                */
@@ -97,28 +49,19 @@ int main(void)
     HAL_Init();
     SystemClock_Config();
     MX_GPIO_Init();
-    MX_USART2_UART_Init();
+    MX_USART1_UART_Init();   /* firmware update port — must init before UBL_Init */
+    MX_USART2_UART_Init();   /* debug log port                                   */
 
-    system_out("Bootloader started\r\n", 20);
+    system_out(msg1, sizeof(msg1) - 1);
 
-    if (IsValidApp())
-    {
-        system_out("Valid app found – jumping...\r\n", 29);
+    UBL_Init(&huart1);       /* pass USART1 to bootloader layer */
 
-        /* Small delay so the UART message finishes transmitting */
-        HAL_Delay(10);
+    system_out(msg2, sizeof(msg2) - 1);
 
-        JumpToApplication();
+    JumpToApplication();
+    //UBL_Run();               /* blocks until CMD_JUMP_TO_APP received */
 
-        /* Should never reach here */
-        system_out("ERROR: Jump failed!\r\n", 21);
-    }
-    else
-    {
-        system_out("No valid app found – halting\r\n", 29);
-    }
-
-    /* Stay here if no valid application */
+    /* Should never reach here */
     while (1)
     {
         HAL_Delay(500);
@@ -160,7 +103,29 @@ void SystemClock_Config(void)
 }
 
 /* ------------------------------------------------------------------ */
+/*  MX_USART1_UART_Init – PA9 TX / PA10 RX, 115200 8N1                 */
+/*  Firmware update channel — connect USB-to-TTL adapter here          */
+/* ------------------------------------------------------------------ */
+static void MX_USART1_UART_Init(void)
+{
+    huart1.Instance          = USART1;
+    huart1.Init.BaudRate     = 115200;
+    huart1.Init.WordLength   = UART_WORDLENGTH_8B;
+    huart1.Init.StopBits     = UART_STOPBITS_1;
+    huart1.Init.Parity       = UART_PARITY_NONE;
+    huart1.Init.Mode         = UART_MODE_TX_RX;
+    huart1.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
+    huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+
+    if (HAL_UART_Init(&huart1) != HAL_OK)
+    {
+        Error_Handler();
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /*  MX_USART2_UART_Init – PA2 TX / PA3 RX, 115200 8N1                  */
+/*  Debug log channel — ST-LINK virtual COM port                       */
 /* ------------------------------------------------------------------ */
 static void MX_USART2_UART_Init(void)
 {
@@ -180,11 +145,33 @@ static void MX_USART2_UART_Init(void)
 }
 
 /* ------------------------------------------------------------------ */
-/*  MX_GPIO_Init – enable GPIOA clock (needed by USART2)               */
+/*  MX_GPIO_Init                                                        */
+/*  PA2  USART2_TX  AF7  → ST-LINK (logs)                             */
+/*  PA3  USART2_RX  AF7  → ST-LINK (logs)                             */
+/*  PA9  USART1_TX  AF7  → USB-to-TTL (firmware update)               */
+/*  PA10 USART1_RX  AF7  → USB-to-TTL (firmware update)               */
 /* ------------------------------------------------------------------ */
 static void MX_GPIO_Init(void)
 {
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+
     __HAL_RCC_GPIOA_CLK_ENABLE();
+
+    /* PA2 + PA3 → USART2 AF7 (debug logs) */
+    GPIO_InitStruct.Pin       = GPIO_PIN_2 | GPIO_PIN_3;
+    GPIO_InitStruct.Mode      = GPIO_MODE_AF_PP;
+    GPIO_InitStruct.Pull      = GPIO_NOPULL;
+    GPIO_InitStruct.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    GPIO_InitStruct.Alternate = GPIO_AF7_USART2;
+    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+    /* PA9 + PA10 → USART1 AF7 (firmware update) */
+    GPIO_InitStruct.Pin       = GPIO_PIN_9 | GPIO_PIN_10;
+    GPIO_InitStruct.Mode      = GPIO_MODE_AF_PP;
+    GPIO_InitStruct.Pull      = GPIO_NOPULL;
+    GPIO_InitStruct.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    GPIO_InitStruct.Alternate = GPIO_AF7_USART1;
+    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 }
 
 /* ------------------------------------------------------------------ */

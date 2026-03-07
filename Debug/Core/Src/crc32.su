@@ -1,0 +1,2 @@
+../Core/Src/crc32.c:86:10:CRC32_Calculate	32	static
+../Core/Src/crc32.c:103:10:CRC32_CalculateFlash	24	static
