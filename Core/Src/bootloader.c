@@ -139,13 +139,13 @@ static void send_response(uint8_t status,
     uart_write(buf, idx);
 }
 
-/* Convenience: ACK with no payload */
+/* ACK with no payload */
 static inline void send_ack(void)
 {
     send_response(STATUS_ACK, NULL, 0);
 }
 
-/* Convenience: ACK with a 4-byte value (e.g. echo offset back to PC) */
+/* ACK with a 4-byte value (e.g. echo offset back to PC) */
 static void send_ack_u32(uint32_t value)
 {
     uint8_t payload[4];
@@ -156,17 +156,13 @@ static void send_ack_u32(uint32_t value)
     send_response(STATUS_ACK, payload, 4);
 }
 
-/* Convenience: NAK with status code */
+/* NAK with status code */
 static inline void send_nak(uint8_t status_code)
 {
     send_response(status_code, NULL, 0);
 }
 
-/* ------------------------------------------------------------------ */
-/*  Receive and parse one full packet                                   */
-/*                                                                      */
-/*  Returns 1 on success (req filled), 0 on failure                    */
-/* ------------------------------------------------------------------ */
+
 static uint8_t receive_packet(UartRequest_t *req)
 {
     uint8_t header[REQ_HEADER_SIZE];   /* SOF + CMD + LEN_LO + LEN_HI */
@@ -217,12 +213,7 @@ static uint8_t receive_packet(UartRequest_t *req)
                | ((uint32_t)crc_bytes[2] << 16)
                | ((uint32_t)crc_bytes[3] << 24);
 
-    /* ── 7. Verify CRC32 ────────────────────────────────────────────── */
-    /*       CRC is computed over CMD + LEN_LO + LEN_HI + PAYLOAD       */
 
-    /* Feed payload into the same CRC32 computation */
-    /* We must do it in two steps since we don't have a streaming API   */
-    /* so we recompute over the full region in a local buffer            */
     uint8_t  crc_buf[3 + MAX_PAYLOAD_SIZE];
     crc_buf[0] = header[REQ_OFFSET_CMD];
     crc_buf[1] = header[REQ_OFFSET_LEN_LO];
@@ -244,15 +235,7 @@ static uint8_t receive_packet(UartRequest_t *req)
     return 1;   /* packet is valid */
 }
 
-/* ------------------------------------------------------------------ */
-/*  Command Handlers                                                    */
-/* ------------------------------------------------------------------ */
 
-/**
- * CMD_HANDSHAKE (0x01)
- * Payload in  : none
- * Payload out : version (2 bytes, little-endian)
- */
 static void handle_handshake(const UartRequest_t *req)
 {
     if (req->length != 0)
@@ -270,12 +253,6 @@ static void handle_handshake(const UartRequest_t *req)
     send_response(STATUS_ACK, version, 2);
 }
 
-/**
- * CMD_ERASE_FLASH (0x08)
- * Payload in  : none
- * Payload out : none
- * Calls your flash driver's erase function
- */
 static void handle_erase_flash(const UartRequest_t *req)
 {
     if (s_state < BL_STATE_READY)
@@ -302,12 +279,7 @@ static void handle_erase_flash(const UartRequest_t *req)
     send_ack();
 }
 
-/**
- * CMD_FLASH_START (0x02)
- * Payload in  : total_size(4) + fw_crc32(4) = 8 bytes
- * Payload out : none
- * Saves expected size and global firmware CRC for later verification
- */
+
 static void handle_flash_start(const UartRequest_t *req)
 {
     if (s_state < BL_STATE_READY)
@@ -332,14 +304,6 @@ static void handle_flash_start(const UartRequest_t *req)
     send_ack();
 }
 
-/**
- * CMD_FLASH_DATA (0x03)
- * Payload in  : offset(4) + data(1..128) = 5..132 bytes
- * Payload out : offset echoed back (4 bytes) so PC can confirm
- *
- * Writes payload data to flash at APP_ADDRESS + offset
- * Data must be multiple of 4 bytes (word-aligned for flash write)
- */
 static void handle_flash_data(const UartRequest_t *req)
 {
     if (s_state != BL_STATE_RECEIVING)
@@ -363,7 +327,6 @@ static void handle_flash_data(const UartRequest_t *req)
 
     uint16_t data_len = req->length - 4;   /* subtract the 4-byte offset */
 
-    // NEW - allow last chunk to be padded beyond total_size
     // but only write up to s_total_size bytes
     if (offset >= s_total_size)
     {
@@ -375,11 +338,10 @@ static void handle_flash_data(const UartRequest_t *req)
     if (offset + data_len > s_total_size)
     {
         data_len = (uint16_t)(s_total_size - offset);
-        // Re-align down to word boundary (must be multiple of 4)
         data_len = data_len & ~0x3;
         if (data_len == 0)
         {
-            send_ack_u32(offset);   // nothing left to write, just ack
+            send_ack_u32(offset);
             return;
         }
     }
@@ -397,7 +359,6 @@ static void handle_flash_data(const UartRequest_t *req)
 
     for (uint16_t i = 0; i < data_len; i += 4)
     {
-        /* Reconstruct 32-bit word from bytes (little-endian) */
         uint32_t word = (uint32_t)data[i]
                       | ((uint32_t)data[i + 1] << 8)
                       | ((uint32_t)data[i + 2] << 16)
@@ -441,14 +402,6 @@ static void handle_flash_end(const UartRequest_t *req)
     send_ack_u32(s_bytes_written);
 }
 
-/**
- * CMD_FLASH_VERIFY (0x05)
- * Payload in  : none
- * Payload out : computed CRC32 (4 bytes)
- *
- * Computes CRC32 over the entire flashed firmware region
- * and compares it with the CRC sent in CMD_FLASH_START
- */
 static void handle_flash_verify(const UartRequest_t *req)
 {
     if (s_state != BL_STATE_DONE)
@@ -520,7 +473,6 @@ static void handle_jump_to_app(const UartRequest_t *req)
 
     send_ack();
 
-    /* Small delay so ACK bytes finish transmitting before we kill UART */
     HAL_Delay(10);
     if (IsValidApp())
         {
@@ -586,6 +538,5 @@ void UBL_Run(void)
             dispatch(&req);
         }
         /* On bad packet, receive_packet already sent a NAK */
-        /* Just loop and wait for the next packet           */
     }
 }
