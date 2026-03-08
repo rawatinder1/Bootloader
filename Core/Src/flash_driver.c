@@ -196,7 +196,7 @@ Flash_StatusTypeDef flash_erase_sector(uint8_t sector, uint8_t voltage_range)
     {
         return FLASH_ERR_INVALID_SEC;   /* reuse closest error code     */
     }
-
+    flash_unlock();
     /* --- Check flash is unlocked ----------------------------------- */
     if ((FLASH->CR & FLASH_CR_LOCK_BIT) != 0UL)
     {
@@ -243,6 +243,7 @@ Flash_StatusTypeDef flash_erase_sector(uint8_t sector, uint8_t voltage_range)
     FLASH->CR &= ~(FLASH_CR_SER_BIT | FLASH_CR_STRT_BIT |
                    FLASH_CR_SNB_MASK | FLASH_CR_PSIZE_MASK);
 
+    flash_lock();
     return status;
 }
 
@@ -287,7 +288,7 @@ Flash_StatusTypeDef flash_program_word(uint32_t address, uint32_t data)
     {
         return FLASH_ERR_ALIGNMENT;
     }
-
+    flash_unlock();
     /* --- Check flash is unlocked ----------------------------------- */
     if ((FLASH->CR & FLASH_CR_LOCK_BIT) != 0UL)
     {
@@ -342,7 +343,7 @@ Flash_StatusTypeDef flash_program_word(uint32_t address, uint32_t data)
     {
         return FLASH_ERR_VERIFY;
     }
-
+    flash_lock();
     return FLASH_OK;
 }
 

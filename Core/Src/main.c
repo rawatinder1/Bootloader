@@ -58,8 +58,8 @@ int main(void)
 
     system_out(msg2, sizeof(msg2) - 1);
 
-    JumpToApplication();
-    //UBL_Run();               /* blocks until CMD_JUMP_TO_APP received */
+    //JumpToApplication();
+    UBL_Run();               /* blocks until CMD_JUMP_TO_APP received */
 
     /* Should never reach here */
     while (1)
@@ -108,6 +108,7 @@ void SystemClock_Config(void)
 /* ------------------------------------------------------------------ */
 static void MX_USART1_UART_Init(void)
 {
+	__HAL_RCC_USART1_CLK_ENABLE();
     huart1.Instance          = USART1;
     huart1.Init.BaudRate     = 115200;
     huart1.Init.WordLength   = UART_WORDLENGTH_8B;

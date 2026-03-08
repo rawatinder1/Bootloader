@@ -363,11 +363,25 @@ static void handle_flash_data(const UartRequest_t *req)
 
     uint16_t data_len = req->length - 4;   /* subtract the 4-byte offset */
 
-    /* Overflow check — don't write beyond expected firmware size */
-    if (offset + data_len > s_total_size)
+    // NEW - allow last chunk to be padded beyond total_size
+    // but only write up to s_total_size bytes
+    if (offset >= s_total_size)
     {
         send_nak(STATUS_OVERFLOW);
         return;
+    }
+
+    // Clamp data_len to not exceed total firmware size
+    if (offset + data_len > s_total_size)
+    {
+        data_len = (uint16_t)(s_total_size - offset);
+        // Re-align down to word boundary (must be multiple of 4)
+        data_len = data_len & ~0x3;
+        if (data_len == 0)
+        {
+            send_ack_u32(offset);   // nothing left to write, just ack
+            return;
+        }
     }
 
     /* Data must be word-aligned (multiple of 4) for flash writing */

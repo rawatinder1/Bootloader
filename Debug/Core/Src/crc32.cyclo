@@ -1,2 +1,2 @@
-../Core/Src/crc32.c:86:10:CRC32_Calculate	2
-../Core/Src/crc32.c:103:10:CRC32_CalculateFlash	1
+../Core/Src/crc32.c:76:10:CRC32_Calculate	2
+../Core/Src/crc32.c:87:10:CRC32_CalculateFlash	1
